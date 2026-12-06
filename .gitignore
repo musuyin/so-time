@@ -33,3 +33,11 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Flutter and Dart local outputs
+.dart_tool/
+.flutter-plugins-dependencies
+.pub/
+.pub-cache/
+coverage/
+.metadata.local
