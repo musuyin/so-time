@@ -26,6 +26,34 @@ class Journal {
       entries.where((e) => e.day == day).toList()
         ..sort((a, b) => a.start.compareTo(b.start));
 
+  Journal deleteCategory(String id, {String? moveTo}) {
+    if (moveTo != null &&
+        (moveTo == id || !categories.any((c) => c.id == moveTo))) {
+      throw ArgumentError.value(moveTo, 'moveTo', '无效的目标分类');
+    }
+    if (moveTo == null && entries.any((entry) => entry.category == id)) {
+      throw StateError('请先为已有记录选择归属分类');
+    }
+    return Journal(
+      [
+        for (final category in categories)
+          if (category.id != id) category,
+      ],
+      [
+        for (final entry in entries)
+          if (entry.category == id && moveTo != null)
+            (
+              day: entry.day,
+              start: entry.start,
+              end: entry.end,
+              category: moveTo,
+            )
+          else
+            entry,
+      ],
+    );
+  }
+
   String encode() => jsonEncode({
     'schemaVersion': 1,
     'categories': [
@@ -59,7 +87,6 @@ class Journal {
           throw const FormatException('分类数据无效');
         }
       }
-      if (categories.isEmpty) throw const FormatException('缺少分类');
       final entries = <Entry>[];
       for (final row in rows) {
         if (row

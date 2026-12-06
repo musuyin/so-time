@@ -187,8 +187,9 @@ class _TodayState extends State<TodayPage> {
         ),
         const SizedBox(height: 20),
         if (bars) ...[
-          for (final item in amounts.entries)
-            bar(cats[item.key]!.name, item.value, Color(cats[item.key]!.color)),
+          for (final category in widget.journal.categories)
+            if (amounts.containsKey(category.id))
+              bar(category.name, amounts[category.id]!, Color(category.color)),
           bar('未记录', 1440 - total, Colors.blueGrey),
         ] else
           Center(
@@ -208,10 +209,12 @@ class _TodayState extends State<TodayPage> {
           ),
         const SizedBox(height: 16),
         FilledButton.icon(
-          onPressed: record,
+          onPressed: cats.isEmpty ? null : record,
           icon: const Icon(Icons.add),
           label: const Text('记录时段'),
         ),
+        if (cats.isEmpty)
+          const Text('请先在设置中新增分类。', textAlign: TextAlign.center),
         for (final r in rows)
           ListTile(
             leading: Icon(Icons.circle, color: Color(cats[r.category]!.color)),

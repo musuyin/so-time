@@ -11,20 +11,21 @@ class SettingsPage extends StatelessWidget {
   final Journal journal;
   final Future<void> Function(Journal) save;
 
-  Future<void> add(BuildContext context) async {
-    var name = '';
-    var color = 0xff4faaa1;
-    final colors = Journal.empty().categories.map((c) => c.color);
+  Future<void> edit(BuildContext context, [Category? category]) async {
+    var name = category?.name ?? '';
+    var color = category?.color ?? 0xff4faaa1;
+    final colors = {color, ...Journal.empty().categories.map((c) => c.color)};
     final result = await showDialog<Category>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, refresh) => AlertDialog(
-          title: const Text('新增分类'),
+          title: Text(category == null ? '新增分类' : '编辑分类'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
+                TextFormField(
+                  initialValue: category?.name,
                   autofocus: true,
                   maxLength: 24,
                   decoration: const InputDecoration(labelText: '分类名称'),
@@ -53,21 +54,101 @@ class SettingsPage extends StatelessWidget {
             ),
             FilledButton(
               onPressed:
-                  name.isEmpty || journal.categories.any((c) => c.name == name)
+                  name.isEmpty ||
+                      journal.categories.any(
+                        (c) => c.id != category?.id && c.name.trim() == name,
+                      )
                   ? null
                   : () => Navigator.pop(ctx, (
-                      id: DateTime.now().microsecondsSinceEpoch.toString(),
+                      id: category?.id ?? _newId(),
                       name: name,
                       color: color,
                     )),
-              child: const Text('添加'),
+              child: Text(category == null ? '添加' : '保存'),
             ),
           ],
         ),
       ),
     );
     if (result != null) {
-      await save(Journal([...journal.categories, result], journal.entries));
+      await save(
+        Journal([
+          for (final current in journal.categories)
+            current.id == result.id ? result : current,
+          if (category == null) result,
+        ], journal.entries),
+      );
+    }
+  }
+
+  String _newId() {
+    var id = DateTime.now().microsecondsSinceEpoch;
+    while (journal.categories.any((c) => c.id == id.toString())) {
+      id++;
+    }
+    return id.toString();
+  }
+
+  Future<void> delete(BuildContext context, Category category) async {
+    final count = journal.entries
+        .where((e) => e.category == category.id)
+        .length;
+    final alternatives = journal.categories.where((c) => c.id != category.id);
+    final canDelete = count == 0 || alternatives.isNotEmpty;
+    String? destination;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) => AlertDialog(
+          title: Text('删除「${category.name}」？'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!canDelete)
+                  Text('该分类有 $count 条记录。请先新增一个分类，用于接收这些记录。')
+                else if (count > 0) ...[
+                  Text('选择一个分类来接收现有的 $count 条记录。'),
+                  DropdownButton<String>(
+                    isExpanded: true,
+                    value: destination,
+                    hint: const Text('选择归属分类'),
+                    items: [
+                      for (final target in alternatives)
+                        DropdownMenuItem(
+                          value: target.id,
+                          child: Text(
+                            target.name,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (id) => refresh(() => destination = id),
+                  ),
+                ] else
+                  const Text('这个分类没有关联的时间记录。'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            if (canDelete)
+              FilledButton(
+                onPressed: count > 0 && destination == null
+                    ? null
+                    : () => Navigator.pop(ctx, true),
+                child: Text(count == 0 ? '删除' : '转移并删除'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed == true) {
+      await save(journal.deleteCategory(category.id, moveTo: destination));
     }
   }
 
@@ -119,36 +200,74 @@ class SettingsPage extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => ListView(
+  Widget build(BuildContext context) => ReorderableListView.builder(
     padding: const EdgeInsets.all(16),
-    children: [
-      ListTile(
-        leading: const Icon(Icons.palette_outlined),
-        title: const Text('时间分类'),
-        subtitle: Text(journal.categories.map((c) => c.name).join(' · ')),
+    buildDefaultDragHandles: false,
+    header: ListTile(
+      leading: const Icon(Icons.add_circle_outline),
+      title: const Text('时间分类'),
+      trailing: TextButton(
+        onPressed: () => edit(context),
+        child: const Text('新增分类'),
       ),
-      ListTile(
-        leading: const Icon(Icons.add_circle_outline),
-        title: const Text('新增分类'),
-        onTap: () => add(context),
-      ),
-      const Divider(),
-      ListTile(
-        leading: const Icon(Icons.upload_file),
-        title: const Text('导出 JSON 备份'),
-        onTap: () => backup(context, false),
-      ),
-      ListTile(
-        leading: const Icon(Icons.file_download_outlined),
-        title: const Text('从备份导入'),
-        onTap: () => backup(context, true),
-      ),
-      const Divider(),
-      const ListTile(
-        leading: Icon(Icons.info_outline),
-        title: Text('So Time'),
-        subtitle: Text('版本 0.1.0'),
-      ),
-    ],
+    ),
+    itemCount: journal.categories.length,
+    onReorderItem: (from, to) {
+      if (from == to) return;
+      final categories = journal.categories.toList();
+      categories.insert(to, categories.removeAt(from));
+      save(Journal(categories, journal.entries));
+    },
+    itemBuilder: (context, index) {
+      final category = journal.categories[index];
+      return ListTile(
+        key: ValueKey(category.id),
+        leading: Icon(Icons.circle, color: Color(category.color)),
+        title: Text(category.name),
+        onTap: () => edit(context, category),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: '删除${category.name}',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => delete(context, category),
+            ),
+            ReorderableDragStartListener(
+              index: index,
+              child: Tooltip(
+                message: '拖动${category.name}排序',
+                child: const SizedBox.square(
+                  dimension: 48,
+                  child: Icon(Icons.drag_handle),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+    footer: Column(
+      children: [
+        if (journal.categories.isEmpty) const ListTile(title: Text('暂无分类')),
+        const Divider(),
+        ListTile(
+          leading: const Icon(Icons.upload_file),
+          title: const Text('导出 JSON 备份'),
+          onTap: () => backup(context, false),
+        ),
+        ListTile(
+          leading: const Icon(Icons.file_download_outlined),
+          title: const Text('从备份导入'),
+          onTap: () => backup(context, true),
+        ),
+        const Divider(),
+        const ListTile(
+          leading: Icon(Icons.info_outline),
+          title: Text('So Time'),
+          subtitle: Text('版本 0.1.0'),
+        ),
+      ],
+    ),
   );
 }

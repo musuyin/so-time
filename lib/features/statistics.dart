@@ -44,6 +44,9 @@ class _StatisticsState extends State<StatisticsPage> {
     };
     final first = dayKey(start), until = dayKey(end);
     final cats = widget.journal.categories;
+    if (cats.isEmpty) {
+      return const Center(child: Text('请先在设置中新增分类。'));
+    }
     final selected = cats.any((c) => c.id == trend) ? trend! : cats.first.id;
     final sums = <String, int>{};
     final points = List.filled(switch (period) {
