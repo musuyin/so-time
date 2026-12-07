@@ -44,6 +44,7 @@ class _StatisticsState extends State<StatisticsPage> {
     };
     final first = dayKey(start), until = dayKey(end);
     final cats = widget.journal.categories;
+    final format = widget.journal.durationUnit.format;
     if (cats.isEmpty) {
       return const Center(child: Text('请先在设置中新增分类。'));
     }
@@ -112,6 +113,19 @@ class _StatisticsState extends State<StatisticsPage> {
               FilterChip(
                 label: Text(c.name),
                 selected: !hidden.contains(c.id),
+                showCheckmark: false,
+                selectedColor: Color(c.color),
+                labelStyle: hidden.contains(c.id)
+                    ? null
+                    : TextStyle(
+                        color:
+                            ThemeData.estimateBrightnessForColor(
+                                  Color(c.color),
+                                ) ==
+                                Brightness.dark
+                            ? Colors.white
+                            : Colors.black,
+                      ),
                 onSelected: (v) => setState(() {
                   if (v) {
                     hidden.remove(c.id);
@@ -143,7 +157,7 @@ class _StatisticsState extends State<StatisticsPage> {
             ListTile(
               leading: Icon(Icons.circle, color: Color(c.color)),
               title: Text(c.name),
-              subtitle: Text('${sums[c.id]} 分钟'),
+              subtitle: Text(format(sums[c.id]!)),
               trailing: Text(
                 '${(sums[c.id]! * 100 / total).toStringAsFixed(1)}%',
               ),
@@ -160,7 +174,7 @@ class _StatisticsState extends State<StatisticsPage> {
           onChanged: (v) => setState(() => trend = v),
         ),
         Text(
-          '峰值 ${points.reduce(math.max)} 分钟 · 按${period == Period.year ? '月' : '日'}统计',
+          '峰值 ${format(points.reduce(math.max))} · 按${period == Period.year ? '月' : '日'}统计',
         ),
         SizedBox(
           height: 110,

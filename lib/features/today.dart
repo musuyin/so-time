@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../data/journal.dart';
+import 'record_dialog.dart';
 
 class TodayPage extends StatefulWidget {
   const TodayPage(this.journal, this.save, {super.key});
@@ -13,117 +14,34 @@ class TodayPage extends StatefulWidget {
 }
 
 class _TodayState extends State<TodayPage> {
-  DateTime day = DateUtils.dateOnly(DateTime.now());
+  DateTime? selectedDay;
   bool bars = false;
 
   Future<void> record() async {
     final now = DateTime.now();
-    final endDefault = DateUtils.isSameDay(day, now)
-        ? now.hour * 60 + now.minute
-        : 1440;
-    var end = endDefault;
-    var start = math.max(0, end - 30);
-    var cat = widget.journal.categories.first.id;
-    String? error;
-    final result = await showDialog<Entry>(
+    final day = selectedDay ?? DateUtils.dateOnly(now);
+    final end = DateUtils.isSameDay(day, now)
+        ? DateTime.utc(now.year, now.month, now.day, now.hour, now.minute)
+        : DateTime.utc(day.year, day.month, day.day + 1);
+    final result = await showDialog<Journal>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, refresh) {
-          Future<void> choose(bool first) async {
-            final value = first ? start : end % 1440;
-            final t = await showTimePicker(
-              context: context,
-              initialTime: TimeOfDay(hour: value ~/ 60, minute: value % 60),
-            );
-            if (t == null || !context.mounted) return;
-            final minute = t.hour * 60 + t.minute;
-            refresh(() {
-              if (first) {
-                start = minute;
-              } else {
-                end = minute == 0 ? 1440 : minute;
-              }
-              error = null;
-            });
-          }
-
-          return AlertDialog(
-            title: const Text('记录时段'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ListTile(
-                    title: const Text('开始时间'),
-                    trailing: Text(clock(start)),
-                    onTap: () => choose(true),
-                  ),
-                  ListTile(
-                    title: const Text('结束时间'),
-                    trailing: Text(clock(end)),
-                    onTap: () => choose(false),
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      for (final c in widget.journal.categories)
-                        ChoiceChip(
-                          label: Text(c.name),
-                          selected: cat == c.id,
-                          onSelected: (_) => refresh(() => cat = c.id),
-                        ),
-                    ],
-                  ),
-                  if (error != null)
-                    Text(
-                      error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  final rows = widget.journal.onDay(dayKey(day));
-                  if (end <= start ||
-                      rows.any((r) => r.start < end && r.end > start)) {
-                    refresh(
-                      () => error = end <= start ? '结束时间须晚于开始时间' : '与已有时段重叠',
-                    );
-                    return;
-                  }
-                  Navigator.pop(context, (
-                    day: dayKey(day),
-                    start: start,
-                    end: end,
-                    category: cat,
-                  ));
-                },
-                child: const Text('保存'),
-              ),
-            ],
-          );
-        },
+      builder: (context) => RecordDialog(
+        journal: widget.journal,
+        initialStart: widget.journal.recordingStart(end, fallbackDay: day),
+        initialEnd: end,
       ),
     );
-    if (result != null && mounted) {
-      await widget.save(
-        Journal(widget.journal.categories, [...widget.journal.entries, result]),
-      );
-    }
+    if (result != null && mounted) await widget.save(result);
   }
 
   @override
   Widget build(BuildContext context) {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final day = selectedDay ?? today;
     final rows = widget.journal.onDay(dayKey(day));
     final cats = {for (final c in widget.journal.categories) c.id: c};
+    final format = widget.journal.durationUnit.format;
+    final hasActiveCategories = widget.journal.activeCategories.isNotEmpty;
     final total = rows.fold(0, (n, r) => n + r.end - r.start);
     final amounts = <String, int>{};
     for (final row in rows) {
@@ -140,7 +58,9 @@ class _TodayState extends State<TodayPage> {
           Row(
             children: [
               Expanded(child: Text(name)),
-              Text('$minutes 分钟 · ${(minutes / 14.4).toStringAsFixed(1)}%'),
+              Text(
+                '${format(minutes)} · ${(minutes / 14.4).toStringAsFixed(1)}%',
+              ),
             ],
           ),
           const SizedBox(height: 6),
@@ -161,18 +81,19 @@ class _TodayState extends State<TodayPage> {
             IconButton(
               tooltip: '前一天',
               onPressed: () => setState(
-                () => day = DateTime(day.year, day.month, day.day - 1),
+                () => selectedDay = DateTime(day.year, day.month, day.day - 1),
               ),
               icon: const Icon(Icons.chevron_left),
             ),
             Text(dayKey(day), style: Theme.of(context).textTheme.titleLarge),
             IconButton(
               tooltip: '后一天',
-              onPressed: DateUtils.isSameDay(day, DateTime.now())
+              onPressed: day == today
                   ? null
-                  : () => setState(
-                      () => day = DateTime(day.year, day.month, day.day + 1),
-                    ),
+                  : () => setState(() {
+                      final next = DateTime(day.year, day.month, day.day + 1);
+                      selectedDay = next == today ? null : next;
+                    }),
               icon: const Icon(Icons.chevron_right),
             ),
           ],
@@ -199,7 +120,7 @@ class _TodayState extends State<TodayPage> {
                 painter: _Dial(rows, cats),
                 child: Center(
                   child: Text(
-                    '已记录\n$total 分钟',
+                    '已记录\n${format(total)}',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
@@ -209,18 +130,18 @@ class _TodayState extends State<TodayPage> {
           ),
         const SizedBox(height: 16),
         FilledButton.icon(
-          onPressed: cats.isEmpty ? null : record,
+          onPressed: hasActiveCategories ? record : null,
           icon: const Icon(Icons.add),
           label: const Text('记录时段'),
         ),
-        if (cats.isEmpty)
-          const Text('请先在设置中新增分类。', textAlign: TextAlign.center),
+        if (!hasActiveCategories)
+          const Text('请先在设置中新增或恢复分类。', textAlign: TextAlign.center),
         for (final r in rows)
           ListTile(
             leading: Icon(Icons.circle, color: Color(cats[r.category]!.color)),
             title: Text(cats[r.category]!.name),
             subtitle: Text('${clock(r.start)} – ${clock(r.end)}'),
-            trailing: Text('${r.end - r.start} 分钟'),
+            trailing: Text(format(r.end - r.start)),
           ),
       ],
     );

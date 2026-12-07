@@ -42,42 +42,72 @@ void main() {
     expect(restored.entries.single, entry);
   });
 
-  testWidgets('删除已有记录的分类后保留原时段', (tester) async {
+  testWidgets('归档保留时段，可恢复或确认完全删除', (tester) async {
     final journal = ValueNotifier(Journal([work, study], [entry]));
     addTearDown(journal.dispose);
     await tester.pumpWidget(_settings(journal));
+    await tester.tap(find.byTooltip('管理工作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('归档'));
+    await tester.pumpAndSettle();
+    expect(find.text('工作'), findsNothing);
+    expect(journal.value.entries, [entry]);
+    expect(journal.value.activeCategories, [study]);
 
-    await tester.tap(find.byTooltip('删除工作'));
+    await tester.tap(find.text('归档文件夹（1）'));
     await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '转移并删除'))
-          .onPressed,
-      isNull,
-    );
-    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.tap(find.byTooltip('管理工作'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('学习').last);
+    await tester.tap(find.text('恢复分类'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('转移并删除'));
-    await tester.pumpAndSettle();
+    expect(journal.value.activeCategories, [work, study]);
+    expect(journal.value.entries, [entry]);
 
+    await tester.tap(find.byTooltip('管理工作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完全删除'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 条时间记录'), findsOneWidget);
+    expect(journal.value.entries, [entry]);
+    await tester.tap(find.text('确认删除'));
+    await tester.pumpAndSettle();
     expect(journal.value.categories, [study]);
-    expect(journal.value.entries.single, (
-      day: entry.day,
-      start: entry.start,
-      end: entry.end,
-      category: study.id,
-    ));
+    expect(journal.value.entries, isEmpty);
   });
 
+  testWidgets('自定义 RGB 支持输入精确色值', (tester) async {
+    final journal = ValueNotifier(Journal([work], [entry]));
+    addTearDown(journal.dispose);
+    await tester.pumpWidget(_settings(journal));
+    await tester.tap(find.text('工作'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('自定义 RGB'));
+    await tester.tap(find.text('自定义 RGB'));
+    await tester.pumpAndSettle();
+    for (final (label, value) in [
+      ('红 R', '12'),
+      ('绿 G', '34'),
+      ('蓝 B', '56'),
+    ]) {
+      await tester.enterText(find.widgetWithText(TextField, label), value);
+    }
+    await tester.pump();
+    expect(find.text('#0C2238'), findsOneWidget);
+    await tester.tap(find.text('使用颜色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(journal.value.categories.single.color, 0xff0c2238);
+  });
   testWidgets('可以删除最后一个没有记录的分类', (tester) async {
     final journal = ValueNotifier(Journal([study], []));
     addTearDown(journal.dispose);
     await tester.pumpWidget(_settings(journal));
-    await tester.tap(find.byTooltip('删除学习'));
+    await tester.tap(find.byTooltip('管理学习'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
+    await tester.tap(find.text('完全删除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认删除'));
     await tester.pumpAndSettle();
     expect(find.text('暂无分类'), findsOneWidget);
 
