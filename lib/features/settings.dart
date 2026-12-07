@@ -332,7 +332,7 @@ class SettingsPage extends StatelessWidget {
           const ListTile(
             leading: Icon(Icons.info_outline),
             title: Text('So Time'),
-            subtitle: Text('版本 0.1.0'),
+            subtitle: Text('版本 0.2.0'),
           ),
         ],
       ),
