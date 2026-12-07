@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../data/journal.dart';
 import 'rgb_picker.dart';
+import 'update_tile.dart';
 
 enum _CategoryAction { archive, restore, delete }
 
@@ -329,11 +330,7 @@ class SettingsPage extends StatelessWidget {
             onTap: () => backup(context, true),
           ),
           const Divider(),
-          const ListTile(
-            leading: Icon(Icons.info_outline),
-            title: Text('So Time'),
-            subtitle: Text('版本 0.2.0'),
-          ),
+          const UpdateTile(),
         ],
       ),
     );
